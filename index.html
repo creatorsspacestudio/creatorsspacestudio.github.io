@@ -39,8 +39,9 @@ h2{font-size:20px;margin:4px 0 12px}
 #bar a{background:#25d366;color:#06210f;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:8px}
 #pay{margin-top:28px;padding:16px;border:2px solid var(--line);border-radius:12px;text-align:center;scroll-margin-top:12px}#pay h2{margin:0 0 4px}#pay p{margin:0 0 12px}
 #qr{display:block;width:240px;max-width:100%;aspect-ratio:1;margin:0 auto 12px;image-rendering:pixelated}
-#upi{display:none;margin:0 0 14px;padding:12px 16px;border-radius:8px;background:var(--free);color:#fff;font-weight:700;text-decoration:none}
-@media(pointer:coarse){#upi{display:block}}
+#apps{display:none;margin:0 0 16px}#apps b{display:block;margin-bottom:8px}#upi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#upi a{padding:12px 8px;border-radius:8px;background:var(--free);color:#fff;font-weight:700;text-decoration:none}#upi a:last-child:nth-child(odd){grid-column:1/-1}
+@media(pointer:coarse){#apps{display:block}}
 #vpa{overflow-wrap:anywhere;font-weight:600}#pay small{display:block;color:var(--mute);margin-top:12px;font-size:14px}
 #topay{background:#fff;color:var(--ink);font-weight:700;border:0;padding:11px 18px}
 #msg{color:var(--red);font-weight:600;min-height:24px;margin:12px 0}
@@ -56,7 +57,7 @@ summary{padding:12px 0;font-weight:600;cursor:pointer}
   <div id="app" hidden>
     <div id="days"></div><h2 id="title"></h2><div id="slots"></div>
     <section id="pickup" hidden><h2>Choose your setup</h2><p id="rule"></p><a id="prices" rel="noopener" href="https://drive.google.com/file/d/1bQ4ubc85DGM99JyTr4kohOtABI8_CJZl/view">Click here to see Studio Price Brochure</a><div id="setups"></div></section>
-    <section id="pay" hidden><h2 id="amount"></h2><p>Scan with any UPI app. The amount is already filled in.</p><img id="qr" alt="UPI payment QR code"><a id="upi" target="_self">Pay in UPI app</a>
+    <section id="pay" hidden><h2 id="amount"></h2><p>Scan with any UPI app. The amount is already filled in.</p><img id="qr" alt="UPI payment QR code"><div id="apps"><b>Or pay on this phone with</b><div id="upi"></div></div>
       <p>Creators Space<br><span id="vpa"></span></p><button id="copy">Copy UPI ID</button>
       <small>After paying, tap Book on WhatsApp and send us the payment screenshot. Your slot is confirmed once we have checked the payment.</small></section>
     <div id="tools" hidden>
@@ -2400,15 +2401,32 @@ const limit = () => sel.size > 1 ? 2 : 1;
 
 // advance payment: per hour, paid to the studio's SBI merchant UPI ID
 const ADVANCE = 500, UPI = 'SBIBHIM.INSTANT40819858893227920@sbipay';
+// a plain upi:// link opens whichever app the phone has set as default, so each app gets its own link
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const android = pack => query => 'intent://pay?' + query + '#Intent;scheme=upi;package=' + pack + ';end';
+const APPS = IOS ? {
+  'Google Pay': query => 'gpay://upi/pay?' + query,
+  'PhonePe': query => 'phonepe://pay?' + query,
+  'Paytm': query => 'paytmmp://pay?' + query,
+  'Other UPI app': query => 'upi://pay?' + query,
+} : {
+  'Google Pay': android('com.google.android.apps.nbu.paisa.user'),
+  'PhonePe': android('com.phonepe.app'),
+  'Paytm': android('net.one97.paytm'),
+  'BHIM': android('in.org.npci.upiapp'),
+  'Other UPI app': query => 'upi://pay?' + query,
+};
 let paid = 0;
 function drawPay() {
   const sum = ADVANCE * sel.size;
   if (sum === paid) return;
   paid = sum;
-  const link = 'upi://pay?pa=' + UPI + '&pn=Creators%20Space&am=' + sum + '.00&cu=INR&tn=Studio%20advance';
-  const q = qrcode(0, 'M'); q.addData(link); q.make();
+  const query = 'pa=' + UPI + '&pn=Creators%20Space&am=' + sum + '.00&cu=INR&tn=Studio%20advance';
+  const q = qrcode(0, 'M'); q.addData('upi://pay?' + query); q.make();
   $('qr').src = q.createDataURL(8, 32);
-  $('upi').href = link;
+  $('upi').replaceChildren(...Object.entries(APPS).map(([name, link]) => {
+    const a = el('a', name); a.href = link(query); a.target = '_self'; return a;
+  }));
   $('amount').textContent = 'Pay ₹' + sum.toLocaleString('en-IN') + ' advance to book';
 }
 
