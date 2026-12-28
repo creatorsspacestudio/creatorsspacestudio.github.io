@@ -39,9 +39,8 @@ h2{font-size:20px;margin:4px 0 12px}
 #bar a{background:#25d366;color:#06210f;font-weight:700;text-decoration:none;padding:11px 18px;border-radius:8px}
 #pay{margin-top:28px;padding:16px;border:2px solid var(--line);border-radius:12px;text-align:center;scroll-margin-top:12px}#pay h2{margin:0 0 4px}#pay p{margin:0 0 12px}
 #qr{display:block;width:240px;max-width:100%;aspect-ratio:1;margin:0 auto 12px;image-rendering:pixelated}
-#apps{display:none;margin:0 0 16px}#apps b{display:block;margin-bottom:8px}#upi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#apps{margin:0 0 16px}#apps b{display:block;margin-bottom:8px}#upi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #upi a{padding:12px 8px;border-radius:8px;background:var(--free);color:#fff;font-weight:700;text-decoration:none}#upi a:last-child:nth-child(odd){grid-column:1/-1}
-@media(pointer:coarse){#apps{display:block}}
 #vpa{overflow-wrap:anywhere;font-weight:600}#pay small{display:block;color:var(--mute);margin-top:12px;font-size:14px}
 #topay{background:#fff;color:var(--ink);font-weight:700;border:0;padding:11px 18px}
 #msg{color:var(--red);font-weight:600;min-height:24px;margin:12px 0}
@@ -2416,6 +2415,8 @@ const APPS = IOS ? {
   'BHIM': android('in.org.npci.upiapp'),
   'Other UPI app': query => 'upi://pay?' + query,
 };
+// some Android phones report a mouse-like pointer, so check for touch in every way before hiding the app buttons
+const PHONE = IOS || /Android|Mobi/i.test(navigator.userAgent) || navigator.maxTouchPoints > 0 || matchMedia('(any-pointer:coarse)').matches;
 let paid = 0;
 function drawPay() {
   const sum = ADVANCE * sel.size;
@@ -2571,6 +2572,7 @@ if (ADMIN) {
 } else {
   drawSetups();
   $('vpa').textContent = UPI;
+  $('apps').hidden = !PHONE;
   $('copy').onclick = async () => { try { await navigator.clipboard.writeText(UPI); $('copy').textContent = 'UPI ID copied'; } catch (e) { $('copy').textContent = 'Press and hold the UPI ID to copy'; } };
   $('topay').onclick = () => $('pay').scrollIntoView({ behavior: 'smooth' });
   $('next').onclick = () => $('pickup').scrollIntoView({ behavior: 'smooth' });
