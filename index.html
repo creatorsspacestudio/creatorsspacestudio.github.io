@@ -2706,6 +2706,7 @@ async function openInvoice(b) {
   $('sheet').src = canvas.toDataURL('image/png');
   const can = !!navigator.canShare && navigator.canShare({ files: [file] }) && MOBILE;
   $('i-help').textContent = can ? 'Tap Send on WhatsApp, choose WhatsApp, then ' + b.name + ' (' + nice(b.phone) + ').'
+    : document.documentElement.dataset.sender ? 'Send on WhatsApp opens the chat with ' + b.name + ' and attaches the PDF. Check it there and press Send.'
     : 'Send on WhatsApp opens the chat with ' + b.name + ' and copies the invoice. In the chat press Ctrl + V, then send. The PDF is downloaded too, if you prefer to attach that.';
   bill.share = can; say(); show('inv'); scrollTo(0, 0);
 }
@@ -2725,6 +2726,12 @@ async function sendBill() {
   // a web page cannot attach a file in WhatsApp Web, so the invoice picture is copied for pasting; the copy must happen before this page loses focus
   let copied = false;
   if (!MOBILE) try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': bill.png })]); copied = true; } catch (e) {}
+  // with our Chrome extension (whatsapp-sender) the PDF is attached in the chat by itself
+  if (!MOBILE && document.documentElement.dataset.sender) {
+    const pdf = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(bill.file); });
+    postMessage({ type: 'cs-invoice', phone: b.phone, text, id: b.id, name: bill.file.name, pdf }, location.origin);
+    return say('Opening WhatsApp Web with the invoice…');
+  }
   window.open((MOBILE ? 'https://wa.me/' + b.phone + '?text=' : 'https://web.whatsapp.com/send?phone=' + b.phone + '&text=') + encodeURIComponent(text), '_blank', 'noopener');
   savePdf();
   say(copied ? 'Invoice copied. In the WhatsApp chat press Ctrl + V, then send.' : 'The invoice PDF is downloaded. Attach it in the WhatsApp chat and send.');
