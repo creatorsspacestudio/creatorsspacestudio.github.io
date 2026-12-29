@@ -2456,6 +2456,7 @@ const APPS = IOS ? {
   'Other UPI app': query => 'upi://pay?' + query,
 };
 // some Android phones report a mouse-like pointer, so check for touch in every way before hiding the app buttons
+const MOBILE = IOS || /Android|Mobi/i.test(navigator.userAgent);
 const PHONE = IOS || /Android|Mobi/i.test(navigator.userAgent) || navigator.maxTouchPoints > 0 || matchMedia('(any-pointer:coarse)').matches;
 let paid = 0;
 function drawPay() {
@@ -2701,11 +2702,11 @@ function openForm(b) {
 async function openInvoice(b) {
   say('Making the invoice…');
   const canvas = await drawInvoice(b), file = await makePdf(canvas, b);
-  bill = { b, file };
+  bill = { b, file, png: await new Promise(r => canvas.toBlob(r, 'image/png')) };
   $('sheet').src = canvas.toDataURL('image/png');
-  const can = !!navigator.canShare && navigator.canShare({ files: [file] }) && PHONE;
+  const can = !!navigator.canShare && navigator.canShare({ files: [file] }) && MOBILE;
   $('i-help').textContent = can ? 'Tap Send on WhatsApp, choose WhatsApp, then ' + b.name + ' (' + nice(b.phone) + ').'
-    : 'Send on WhatsApp downloads the PDF and opens the chat with ' + b.name + '. Attach the PDF there and send.';
+    : 'Send on WhatsApp opens the chat with ' + b.name + ' and copies the invoice. In the chat press Ctrl + V, then send. The PDF is downloaded too, if you prefer to attach that.';
   bill.share = can; say(); show('inv'); scrollTo(0, 0);
 }
 
@@ -2721,8 +2722,12 @@ async function sendBill() {
     try { await navigator.share({ files: [bill.file], text }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
-  window.open('https://wa.me/' + b.phone + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  // a web page cannot attach a file in WhatsApp Web, so the invoice picture is copied for pasting; the copy must happen before this page loses focus
+  let copied = false;
+  if (!MOBILE) try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': bill.png })]); copied = true; } catch (e) {}
+  window.open((MOBILE ? 'https://wa.me/' + b.phone + '?text=' : 'https://web.whatsapp.com/send?phone=' + b.phone + '&text=') + encodeURIComponent(text), '_blank', 'noopener');
   savePdf();
+  say(copied ? 'Invoice copied. In the WhatsApp chat press Ctrl + V, then send.' : 'The invoice PDF is downloaded. Attach it in the WhatsApp chat and send.');
 }
 
 // the invoice is drawn once and used for the preview, the PDF and WhatsApp
