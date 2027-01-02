@@ -27,6 +27,7 @@ h2{font-size:20px;margin:4px 0 12px}
 #slots .booked b{text-decoration:line-through}#slots .booked span{color:var(--red)}
 #slots .sel{background:var(--free);color:#fff}#slots .sel span{color:#fff}
 #slots button:disabled{cursor:default;opacity:1}
+#packs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}#packs button{text-align:left;padding:12px;border:2px solid var(--line);line-height:1.45}#packs b{display:block;font-size:18px;margin-bottom:4px}#packs span{display:block}#packs .no{color:var(--mute)}#packs [aria-pressed=true]{border-color:var(--free);background:var(--free)}#packs [aria-pressed=true],#packs [aria-pressed=true] *{color:#fff}#pack{margin-top:28px;scroll-margin-top:12px}
 #setups{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 #who{margin-top:28px;scroll-margin-top:12px;display:grid;gap:12px}#who h2,#who p{margin:0}#who p{color:var(--mute)}#who #w-msg{color:var(--red);font-weight:600}#p-acts label small{font-size:15px;color:var(--mute)}
 #pickup{margin-top:28px;scroll-margin-top:12px}#pickup h2{margin-bottom:2px}#pickup p{margin:0 0 12px;color:var(--mute)}
@@ -96,6 +97,7 @@ summary{padding:12px 0;font-weight:600;cursor:pointer}
       <label>Contact number (WhatsApp)<input id="f-phone" inputmode="tel" required></label>
       <label>Date<input id="f-date" type="date" required></label>
       <div class="two"><label>Start time<select id="f-start"></select></label><label>Hours<select id="f-hours"></select></label></div>
+      <label>Package<select id="f-pack"></select></label>
       <label>Setup<select id="f-setup" required></select></label>
       <label id="f-second">Second setup (optional)<select id="f-setup2"></select></label>
       <div class="two"><label>Price, ₹<input id="f-price" inputmode="numeric" required></label><label>Discount, ₹<input id="f-discount" inputmode="numeric"></label></div>
@@ -112,6 +114,7 @@ summary{padding:12px 0;font-weight:600;cursor:pointer}
     <div class="row"><button id="i-wa" class="wa">Send on WhatsApp</button><button id="i-pdf">Download PDF</button><button id="i-back">Back</button></div></section>
   <div id="app" hidden>
     <div id="fest" hidden></div><div id="days"></div><h2 id="title"></h2><div id="slots"></div>
+    <section id="pack" hidden><h2>What do you need?</h2><div id="packs"></div></section>
     <section id="pickup" hidden><h2>Choose your setup</h2><p id="rule"></p><a id="prices" rel="noopener" href="https://drive.google.com/file/d/1bQ4ubc85DGM99JyTr4kohOtABI8_CJZl/view">Click here to see Studio Price Brochure</a><div id="setups"></div></section>
     <section id="who" hidden><h2>Your details</h2><p>We use these only for your booking.</p>
       <label>Your name<input id="w-name" maxlength="80" autocomplete="name"></label><label>Your WhatsApp number<input id="w-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel"></label><p id="w-msg" role="alert"></p></section>
@@ -2457,6 +2460,16 @@ let data, date, sel = new Set(), setups = [], pin = '', busy = false;
 let view = 'slots', books = null;
 
 const SETUPS = ['Setup 1 (Premium)', 'Setup 2 (Premium)', 'Setup 3 (Premium)', 'Setup 4', 'Setup 5', 'Setup 6', 'Setup 7', 'Setup 8', 'Interactive Panel'];
+// what the customer rents; written in front of the setups: 'Space only: Setup 4'. Bookings from before this have no package
+const PACKS = { 'Space only': [['Studio space', 'Lights'], ['No cameras', 'No mics']], 'Full setup': [['Studio space', '2 4K cameras', '2 podcast mics', 'Lights'], []] };
+const PANEL = SETUPS.length - 1;
+const unpack = t => { const p = Object.keys(PACKS).find(k => t.startsWith(k + ': ')) || ''; return [p, p ? t.slice(p.length + 2) : t]; };
+const included = t => {
+  const [p, names] = unpack(t), panel = names.split(' + ').includes(SETUPS[PANEL]);
+  if (names === SETUPS[PANEL]) return 'studio space, interactive panel, 4K camera, collar mics';
+  return p === 'Space only' ? 'studio space, lights' : 'studio space, 2 4K cameras, 2 podcast mics, lights' + (panel ? ', interactive panel' : '');
+};
+let pack = '';
 // studio rule: 1 hour = 1 setup, 2 hours or more = up to 2 setups
 const limit = () => sel.size > 1 ? 2 : 1;
 
@@ -2640,24 +2653,28 @@ function draw() {
   }));
   if (!$('slots').children.length) $('slots').append(el('p', 'No slots left on this day.'));
   $('bar').hidden = ADMIN || !sel.size;
-  $('pickup').hidden = $('bar').hidden;
+  $('pack').hidden = $('bar').hidden; $('pickup').hidden = $('bar').hidden || !pack;
   if (!$('bar').hidden) {
+    // the panel comes with its own camera and mics, so it is not a space-only setup
+    if (pack === 'Space only') setups = setups.filter(i => i !== PANEL);
     setups = setups.slice(-limit());
+    [...$('packs').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.pack === pack));
+    $('setups').children[PANEL].hidden = pack === 'Space only';
     const time = ranges() + ' (' + sel.size + (sel.size > 1 ? ' hours' : ' hour') + ')';
-    const names = setups.slice().sort((a, b) => a - b).map(i => SETUPS[i]).join(' + ');
+    const names = !pack ? '' : setups.slice().sort((a, b) => a - b).map(i => SETUPS[i]).join(' + ');
     $('rule').textContent = limit() === 1 ? 'Pick 1 setup for a 1-hour booking.' : 'You can pick up to 2 setups for this booking.';
     [...$('setups').children].forEach((b, i) => b.setAttribute('aria-pressed', setups.includes(i)));
-    $('pick').textContent = time + (s.price ? ', ₹' + s.price * sel.size : '') + (names ? ' · ' + names : '');
-    $('next').hidden = !!names;
+    $('pick').textContent = time + (s.price ? ', ₹' + s.price * sel.size : '') + (pack ? ' · ' + pack : '') + (names ? ' · ' + names : '');
+    $('next').hidden = !!names; $('next').textContent = pack ? 'Choose setup' : 'Choose package';
     const pay = !!names && !!window.qrcode;
     $('pay').hidden = $('topay').hidden = !pay;
     if (pay) drawPay();
     $('who').hidden = !names;
-    asked = { date, blocks: blocks(), setups: names };
+    asked = { date, blocks: blocks(), setups: pack + ': ' + names };
     $('wa').hidden = !names || !s.phone;
     $('wa').href = '#who';
     asked.link = () => 'https://wa.me/' + s.phone + '?text=' + encodeURIComponent(
-      'Hi, please book this slot at ' + s.name + ':\n' + $('title').textContent + '\n' + time + '\n' + (setups.length > 1 ? 'Setups: ' : 'Setup: ') + names + '\nName: ' + $('w-name').value.trim() + (pay ? '\nAdvance to pay: ₹' + (ADVANCE * sel.size).toLocaleString('en-IN') + '\nI will send the payment screenshot here to confirm the slot.' : ''));
+      'Hi, please book this slot at ' + s.name + ':\n' + $('title').textContent + '\n' + time + '\nPackage: ' + pack + ' (' + included(asked.setups) + ')\n' + (setups.length > 1 ? 'Setups: ' : 'Setup: ') + names + '\nName: ' + $('w-name').value.trim() + (pay ? '\nAdvance to pay: ₹' + (ADVANCE * sel.size).toLocaleString('en-IN') + '\nI will send the payment screenshot here to confirm the slot.' : ''));
   }
   if ($('bar').hidden) $('pay').hidden = $('who').hidden = true;
   $('app').hidden = view !== 'slots';
@@ -2665,6 +2682,12 @@ function draw() {
 
 // the photos are added once, when the page has loaded
 function drawSetups() {
+  $('packs').replaceChildren(...Object.entries(PACKS).map(([name, [yes, no]]) => {
+    const b = el('button', ''); b.dataset.pack = name;
+    b.append(el('b', name), ...yes.map(t => el('span', '✓ ' + t)), ...no.map(t => { const x = el('span', '✕ ' + t); x.className = 'no'; return x; }));
+    b.onclick = () => { const first = !pack; pack = name; draw(); if (first) $('pickup').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+    return b;
+  }));
   $('setups').replaceChildren(...SETUPS.map((name, i) => {
     const b = el('button', ''), img = el('img', '');
     img.src = window.PHOTOS[i]; img.alt = '';
@@ -2790,7 +2813,8 @@ function checkPop() {
   if (!today.some(b => t.min >= b.start * 30 && t.min < b.end * 30)) chime();
 }
 
-const rate = (names, h) => { const r = names.split(' + ').slice(0, h > 1 ? 2 : 1).map(n => RATES[SETUPS.indexOf(n)] || 0); return Math.round(r.reduce((a, b) => a + b, 0) / r.length * h); };
+// space only, from the price list: 1 hour 999, 2 hours 1,999, 3 hours 2,999
+const rate = (text, h) => { const [p, names] = unpack(text); if (p === 'Space only') return 1000 * h - 1; const r = names.split(' + ').slice(0, h > 1 ? 2 : 1).map(n => RATES[SETUPS.indexOf(n)] || 0); return Math.round(r.reduce((a, b) => a + b, 0) / r.length * h); };
 const when = b => longDate(b.date) + ', ' + span(b.start, b.end);
 const upi = (sum, note) => { const q = qrcode(0, 'M'); q.addData('upi://pay?pa=' + UPI + '&pn=Creators%20Space&am=' + sum + '.00&cu=INR&tn=' + encodeURIComponent(note)); q.make(); return q; };
 
@@ -2997,8 +3021,8 @@ function sumUp() {
   const h = Number($('f-hours').value), one = $('f-setup').value, two = $('f-setup2').value;
   $('f-second').hidden = h < 2; $('f-advbox').hidden = !$('f-adv').checked;
   if (!typedPrice) {
-    const r = [one, h > 1 ? two : ''].filter(Boolean).map(n => RATES[SETUPS.indexOf(n)] || 0);
-    $('f-price').value = r.length ? Math.round(r.reduce((a, b) => a + b, 0) / r.length * h) : '';
+    const names = [one, h > 1 ? two : ''].filter(Boolean).join(' + ');
+    $('f-price').value = names ? rate(($('f-pack').value ? $('f-pack').value + ': ' : '') + names, h) : '';
   }
   const t = num('f-price') - num('f-discount'), a = $('f-adv').checked ? num('f-advance') : 0;
   $('f-sum').textContent = 'Total ' + rs(t) + ' · Balance ' + rs($('f-paid').checked ? 0 : t - a);
@@ -3011,7 +3035,8 @@ function openForm(b) {
   const starts = []; for (let u = s.open * 2; u + 2 <= s.close * 2; u++) starts.push(u);
   $('f-start').replaceChildren(...starts.map(u => new Option(clock(u) + ' ' + half(u), u)));
   $('f-start').value = first; fillHours(b.end ? (b.end - first) / 2 : 1);
-  const [one, two] = (b.setups || '').split(' + ');
+  const [p, names] = unpack(b.setups || ''), [one, two] = names.split(' + ');
+  $('f-pack').replaceChildren(new Option(b.id && !p ? 'Not noted' : 'Choose package', ''), ...Object.keys(PACKS).map(n => new Option(n, n))); $('f-pack').value = p; $('f-pack').required = !b.id || !!p;
   $('f-setup').replaceChildren(new Option('Choose setup', ''), ...SETUPS.map(n => new Option(n, n))); $('f-setup').value = one || '';
   $('f-setup2').replaceChildren(new Option('None', ''), ...SETUPS.map(n => new Option(n, n))); $('f-setup2').value = two || '';
   $('f-name').value = b.name || ''; $('f-phone').value = b.phone ? nice(b.phone) : ''; $('f-date').value = b.date || date;
@@ -3101,7 +3126,9 @@ async function drawInvoice(b) {
   box(L, 750, R - L, 62, red);
   const col = [L + 20, 520, 800, R - 20], white = { size: 24, bold: true, color: '#fff' };
   put('Setup', col[0], 790, white); put('Date', col[1], 790, white); put('Time', col[2], 790, white); put('Amount', col[3], 790, { ...white, right: true });
-  b.setups.split(' + ').forEach((t, i) => put(t, col[0], 862 + i * 36, { bold: true, max: 400 }));
+  const [p, names] = unpack(b.setups);
+  (p ? [p, names] : names.split(' + ')).forEach((t, i) => put(t, col[0], 862 + i * 36, { bold: !p || !i, size: p && i ? 23 : undefined, max: 400 }));
+  if (p) put('Includes: ' + included(b.setups), col[0], 928, { size: 19, color: mute });
   put(fmt(b.date, { day: 'numeric', month: 'short', year: 'numeric' }), col[1], 862); put(fmt(b.date, { weekday: 'long' }), col[1], 898, { size: 23, color: mute });
   put(span(b.start, b.end), col[2], 862, { max: 215 }); put(hours(b) + (hours(b) > 1 ? ' hours' : ' hour'), col[2], 898, { size: 23, color: mute });
   put(rs(b.price), col[3], 862, { bold: true, right: true });
@@ -3235,7 +3262,7 @@ function setupRegister() {
   $('f-back').onclick = $('i-back').onclick = () => { say(); show('reg'); };
   $('f-start').onchange = () => { fillHours(Number($('f-hours').value)); reprice(); };
   const reprice = () => { typedPrice = false; sumUp(); };
-  $('f-hours').onchange = $('f-setup').onchange = $('f-setup2').onchange = reprice;
+  $('f-hours').onchange = $('f-pack').onchange = $('f-setup').onchange = $('f-setup2').onchange = reprice;
   $('f-price').oninput = () => { typedPrice = true; sumUp(); };
   $('f-discount').oninput = $('f-advance').oninput = $('f-paid').onchange = sumUp;
   $('f-adv').onchange = () => { if ($('f-adv').checked && !num('f-advance')) $('f-advance').value = ADVANCE * Number($('f-hours').value); sumUp(); };
@@ -3243,7 +3270,7 @@ function setupRegister() {
     e.preventDefault();
     const start = Number($('f-start').value), h = Number($('f-hours').value), one = $('f-setup').value, two = h > 1 ? $('f-setup2').value : '';
     const ok = await act('saveBooking', { id: form.id || '', date: $('f-date').value, start, end: start + h * 2, name: $('f-name').value, phone: $('f-phone').value,
-      setups: [one, two !== one && two].filter(Boolean).join(' + '), price: num('f-price'), discount: num('f-discount'),
+      setups: ($('f-pack').value ? $('f-pack').value + ': ' : '') + [one, two !== one && two].filter(Boolean).join(' + '), price: num('f-price'), discount: num('f-discount'),
       advance: $('f-adv').checked ? num('f-advance') : 0, paid: $('f-paid').checked, note: $('f-note').value });
     if (ok) show('reg');
   };
@@ -3305,7 +3332,7 @@ if (ADMIN) {
   $('copy').onclick = async () => { try { await navigator.clipboard.writeText(UPI); $('copy').textContent = 'UPI ID copied'; } catch (e) { $('copy').textContent = 'Press and hold the UPI ID to copy'; } };
   $('wa').addEventListener('click', ask);
   $('topay').onclick = () => $('pay').scrollIntoView({ behavior: 'smooth' });
-  $('next').onclick = () => $('pickup').scrollIntoView({ behavior: 'smooth' });
+  $('next').onclick = () => $(pack ? 'pickup' : 'pack').scrollIntoView({ behavior: 'smooth' });
   load();
 }
 setInterval(() => { if (data && !document.hidden) load(); }, 60000);
