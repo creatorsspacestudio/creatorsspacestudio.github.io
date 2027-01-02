@@ -3053,7 +3053,7 @@ async function makePdf(canvas, b) {
 }
 
 // ---------- copies on the owner's computer (Chrome or Edge on a computer) ----------
-// The chosen folder is remembered in this browser. Every booking gets an invoice PDF there in a folder for its year and month, and bookings.csv holds the whole register.
+// The chosen folder is remembered in this browser. Every booking that is paid in full gets an invoice PDF there in a folder for its year and month, and bookings.csv holds the whole register.
 let dir = null, syncing = false, again = false;
 const store = (mode, work) => new Promise((ok, no) => {
   const open = indexedDB.open('studio-folder', 1);
@@ -3089,8 +3089,9 @@ async function syncFolder(ask) {
   syncing = true;
   try {
     if (!await allowed(ask)) { $('folder').textContent = 'Continue saving invoices to this computer'; $('saved').textContent = 'Invoices are not being saved to this computer right now.'; return; }
-    const done = await store('readonly', s => s.get('done')) || {}, list = books.filter(b => b.status === 'Booked');
-    let n = 0;
+    const done = await store('readonly', s => s.get('done')) || {}, list = books.filter(b => b.status === 'Booked' && !due(b));
+    // an invoice that is not paid in full is not kept here
+    for (const b of books) if (due(b) && done[b.id]) { await drop(done[b.id].name); delete done[b.id]; await store('readwrite', s => s.put(done, 'done')); }
     for (const b of list) {
       const name = monthFolder(b.date) + b.id + ' ' + (b.name.replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim() || 'Customer') + '.pdf';
       const { note, ...shown } = b, mark = JSON.stringify([shown, data.settings.phone, 'upi-qr']), was = done[b.id];
@@ -3098,7 +3099,7 @@ async function syncFolder(ask) {
       $('saved').textContent = 'Saving invoice ' + b.id + '…';
       await writeFile(name, await makePdf(await drawInvoice(b), b));
       if (was && was.name !== name) await drop(was.name);
-      done[b.id] = { mark, name }; n++;
+      done[b.id] = { mark, name };
       await store('readwrite', s => s.put(done, 'done'));
     }
     const cell = v => '"' + String(v).replace(/"/g, '""') + '"';
@@ -3106,7 +3107,7 @@ async function syncFolder(ask) {
       ...books.map(b => [b.id, b.created, b.date, clock(b.start) + ' ' + half(b.start), clock(b.end) + ' ' + half(b.end), b.name, nice(b.phone), b.setups, b.price, b.discount, total(b), b.advance, due(b), b.paid ? 'Yes' : 'No', b.status, b.note])];
     await writeFile('bookings.csv', '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n'));
     $('folder').textContent = 'Change invoice folder';
-    $('saved').textContent = list.length + (list.length === 1 ? ' invoice' : ' invoices') + ' saved in "' + dir.name + '" on this computer, in a folder for each year and month.';
+    $('saved').textContent = list.length + (list.length === 1 ? ' paid invoice' : ' paid invoices') + ' saved in "' + dir.name + '" on this computer, in a folder for each year and month.';
   } catch (e) {
     $('saved').textContent = e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError' ? 'Could not save: close bookings.csv if it is open in Excel. It will be saved with the next change.' : 'Could not save to the folder: ' + e.message;
   } finally {
@@ -3117,7 +3118,7 @@ async function syncFolder(ask) {
 
 async function setupFolder() {
   if (!window.showDirectoryPicker || PHONE && !matchMedia('(pointer:fine)').matches) return;
-  $('folder').hidden = false; $('folder').textContent = 'Save invoices to this computer';
+  $('folder').hidden = false; $('folder').textContent = 'Save paid invoices to this computer';
   $('folder').onclick = async () => {
     if (dir && !await allowed()) return syncFolder(true);
     try { dir = await showDirectoryPicker({ id: 'invoices', mode: 'readwrite' }); } catch (e) { return; }
