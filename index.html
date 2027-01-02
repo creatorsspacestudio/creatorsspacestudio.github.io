@@ -3019,7 +3019,10 @@ if (ADMIN) {
   $('sub').textContent = 'Owner login'; $('login').hidden = false;
   $('login').onsubmit = async e => {
     e.preventDefault(); pin = $('pin').value;
-    if (await act('login')) { $('login').hidden = true; $('tools').hidden = $('tabs').hidden = false; fill(); $('set').open = !data.settings.phone; show('slots'); await act('register'); }
+    const ok = await act('login');
+    // kept only until this window is closed, so a reload does not ask again
+    try { if (ok) sessionStorage.setItem('pin', pin); else if ($('msg').textContent === 'Wrong PIN') sessionStorage.removeItem('pin'); } catch (e) {}
+    if (ok) { $('login').hidden = true; $('tools').hidden = $('tabs').hidden = false; fill(); $('set').open = !data.settings.phone; show('slots'); await act('register'); }
   };
   $('settings').onsubmit = async e => {
     e.preventDefault();
@@ -3029,6 +3032,7 @@ if (ADMIN) {
   $('full').onclick = () => act('setSlots', date, fit(day()), true);
   $('clear').onclick = () => act('setSlots', date, day().booked.filter(u => !ownerOf(date, u)), false);
   setupRegister();
+  try { const kept = sessionStorage.getItem('pin'); if (kept) { $('pin').value = kept; $('login').requestSubmit(); } } catch (e) {}
   $('pop').oncancel = e => { e.preventDefault(); closePop(LATER); };
   setInterval(checkPop, 5000);
   // bookings added on another phone or PC are picked up too, also while this window is minimised
