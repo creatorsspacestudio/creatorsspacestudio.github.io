@@ -27,6 +27,7 @@ h2{font-size:20px;margin:4px 0 12px}
 #slots .sel{background:var(--free);color:#fff}#slots .sel span{color:#fff}
 #slots button:disabled{cursor:default;opacity:1}
 #setups{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+#who{margin-top:28px;scroll-margin-top:12px;display:grid;gap:12px}#who h2,#who p{margin:0}#who p{color:var(--mute)}#who #w-msg{color:var(--red);font-weight:600}#p-acts label small{font-size:15px;color:var(--mute)}
 #pickup{margin-top:28px;scroll-margin-top:12px}#pickup h2{margin-bottom:2px}#pickup p{margin:0 0 12px;color:var(--mute)}
 #prices{display:block;margin:0 0 14px;padding:12px 16px;border-radius:8px;background:var(--red);color:#fff;font-weight:700;text-align:center;text-decoration:none}
 #setups button{display:flex;flex-direction:column;padding:0;overflow:hidden;text-align:left;border:2px solid var(--line);line-height:1.3}
@@ -111,6 +112,8 @@ summary{padding:12px 0;font-weight:600;cursor:pointer}
   <div id="app" hidden>
     <div id="fest" hidden></div><div id="days"></div><h2 id="title"></h2><div id="slots"></div>
     <section id="pickup" hidden><h2>Choose your setup</h2><p id="rule"></p><a id="prices" rel="noopener" href="https://drive.google.com/file/d/1bQ4ubc85DGM99JyTr4kohOtABI8_CJZl/view">Click here to see Studio Price Brochure</a><div id="setups"></div></section>
+    <section id="who" hidden><h2>Your details</h2><p>We use these only for your booking.</p>
+      <label>Your name<input id="w-name" maxlength="80" autocomplete="name"></label><label>Your WhatsApp number<input id="w-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel"></label><p id="w-msg" role="alert"></p></section>
     <section id="pay" hidden><h2 id="amount"></h2><p>Scan with any UPI app. The amount is already filled in.</p><img id="qr" alt="UPI payment QR code"><div id="apps"><b>Or pay on this phone with</b><div id="upi"></div></div>
       <p>Creators Space<br><span id="vpa"></span></p><button id="copy">Copy UPI ID</button>
       <small>After paying, tap Book on WhatsApp and send us the payment screenshot. Your slot is confirmed once we have checked the payment.</small></section>
@@ -2490,7 +2493,7 @@ function drawPay() {
 }
 
 const call = async (fn, ...args) => {
-  const res = await fetch('https://script.google.com/macros/s/AKfycbyuA5XcaqIAVIektqBd7eqymh_12mzrMiZwqQNZv8kvGdsSezkjJ8ctXA8nMlJ7m09dTg/exec', { method: 'POST', body: JSON.stringify({ fn, args }) });
+  const res = await fetch('https://script.google.com/macros/s/AKfycbyuA5XcaqIAVIektqBd7eqymh_12mzrMiZwqQNZv8kvGdsSezkjJ8ctXA8nMlJ7m09dTg/exec', { method: 'POST', keepalive: true, body: JSON.stringify({ fn, args }) });
   const out = await res.json();
   if (out.error) throw new Error(out.error);
   return out.ok;
@@ -2515,13 +2518,25 @@ const free = d => {
 // the most full hours that still fit, without overlaps
 const fit = d => free(d).reduce((a, u) => hits(u, a) ? a : [...a, u], []);
 
-function ranges() {
+let asked = null;
+const tel = v => { const n = v.replace(/\D/g, '').replace(/^0+/, ''); return n.length === 10 ? '91' + n : n; };
+// the owner's computer hears about the booking from here; the WhatsApp message goes out as before, also if this fails
+function ask(e) {
+  const name = $('w-name').value.trim(), phone = tel($('w-phone').value), why = !name ? ['w-name', 'Please enter your name.'] : phone.length < 11 || phone.length > 15 ? ['w-phone', 'Please check your WhatsApp number.'] : null;
+  $('w-msg').textContent = why ? why[1] : '';
+  if (why) { e.preventDefault(); $('who').scrollIntoView({ behavior: 'smooth' }); $(why[0]).focus({ preventScroll: true }); return; }
+  $('wa').href = asked.link();
+  asked.blocks.forEach(([start, end]) => call('requestSlot', { date: asked.date, start, end, name, phone, setups: asked.setups }).catch(() => {}));
+}
+
+const ranges = () => blocks().map(r => span(...r)).join(', ');
+function blocks() {
   const out = [];
   [...sel].sort((a, b) => a - b).forEach(u => {
     const l = out[out.length - 1];
     if (l && l[1] === u) l[1] = u + 2; else out.push([u, u + 2]);
   });
-  return out.map(r => span(...r)).join(', ');
+  return out;
 }
 
 // ---------- festival greeting above the slots (customer page only) ----------
@@ -2635,11 +2650,14 @@ function draw() {
     const pay = !!names && !!window.qrcode;
     $('pay').hidden = $('topay').hidden = !pay;
     if (pay) drawPay();
+    $('who').hidden = !names;
+    asked = { date, blocks: blocks(), setups: names };
     $('wa').hidden = !names || !s.phone;
-    $('wa').href = 'https://wa.me/' + s.phone + '?text=' + encodeURIComponent(
-      'Hi, please book this slot at ' + s.name + ':\n' + $('title').textContent + '\n' + time + '\n' + (setups.length > 1 ? 'Setups: ' : 'Setup: ') + names + (pay ? '\nAdvance to pay: ₹' + (ADVANCE * sel.size).toLocaleString('en-IN') + '\nI will send the payment screenshot here to confirm the slot.' : ''));
+    $('wa').href = '#who';
+    asked.link = () => 'https://wa.me/' + s.phone + '?text=' + encodeURIComponent(
+      'Hi, please book this slot at ' + s.name + ':\n' + $('title').textContent + '\n' + time + '\n' + (setups.length > 1 ? 'Setups: ' : 'Setup: ') + names + '\nName: ' + $('w-name').value.trim() + (pay ? '\nAdvance to pay: ₹' + (ADVANCE * sel.size).toLocaleString('en-IN') + '\nI will send the payment screenshot here to confirm the slot.' : ''));
   }
-  if ($('bar').hidden) $('pay').hidden = true;
+  if ($('bar').hidden) $('pay').hidden = $('who').hidden = true;
   $('app').hidden = view !== 'slots';
 }
 
@@ -2667,7 +2685,9 @@ async function act(fn, ...a) {
   busy = true; say('Saving…'); if (data) draw();
   try {
     const out = await call(fn, pin, ...a);
-    if (out.bookings) { data = out.data; books = out.bookings; } else data = out;
+    if (out.requests) asks = out.requests;
+    if (out.data) data = out.data; else data = out;
+    if (out.bookings) books = out.bookings;
     say(fn === 'login' || fn === 'register' ? '' : 'Saved'); return true;
   }
   catch (e) { say(e.message); return false; }
@@ -2739,7 +2759,7 @@ const thankText = b => 'Hi ' + b.name + ', thank you for recording at ' + STUDIO
 // 10 minutes before a session ends if money is pending, when it ends, and 5 minutes later for the invoice. The desktop app brings this window to the front when the title starts with "!".
 const SOON = 10, LATER = 10, BILL = 5, TITLE = document.title;
 const wall = () => Date.now();
-let pop = null, chatAt = 0;
+let pop = null, chatAt = 0, asks = [];
 const clockNow = () => { const d = new Date(wall() + 198e5); return { date: d.toISOString().slice(0, 10), min: d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60 }; };
 const seen = () => { try { return JSON.parse(localStorage.getItem('popups')) || {}; } catch (e) { return {}; } };
 
@@ -2762,6 +2782,81 @@ function checkPop() {
     const p = t.min >= end && t.min < end + 180 ? open('done', b) || bill(b, end) : t.min >= end - SOON && t.min < end && due(b) ? open('soon', b) : null;
     if (p) { pop = p; drawPop(); $('pop').showModal(); document.title = '! ' + TITLE; if (p.kind === 'done') chime(); return; }
   }
+  const q = asks.map(x => ({ ...open('request', { id: x.id, end: '' }), x })).find(x => x.kind);
+  if (!q) return;
+  pop = q; drawRequest(); $('pop').showModal(); document.title = '! ' + TITLE;
+  if (!today.some(b => t.min >= b.start * 30 && t.min < b.end * 30)) chime();
+}
+
+const rate = (names, h) => { const r = names.split(' + ').slice(0, h > 1 ? 2 : 1).map(n => RATES[SETUPS.indexOf(n)] || 0); return Math.round(r.reduce((a, b) => a + b, 0) / r.length * h); };
+const when = b => longDate(b.date) + ', ' + span(b.start, b.end);
+const upi = (sum, note) => { const q = qrcode(0, 'M'); q.addData('upi://pay?pa=' + UPI + '&pn=Creators%20Space&am=' + sum + '.00&cu=INR&tn=' + encodeURIComponent(note)); q.make(); return q; };
+
+// the picture that goes to the customer: amount, code and booking
+async function qrCard(b, sum, note) {
+  const c = el('canvas', ''), x = c.getContext('2d'), q = upi(sum, note), n = q.getModuleCount(), logo = $('logo'), F = 'px system-ui,"Segoe UI",Roboto,sans-serif';
+  c.width = 1000; c.height = 1340; await logo.decode();
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 1000, 1340); x.fillStyle = '#0b0b0b'; x.fillRect(0, 0, 1000, 210); x.drawImage(logo, 265, 30, 470, 151);
+  const put = (t, y, size, bold, color) => { do { x.font = (bold ? '700 ' : '400 ') + size + F; } while (x.measureText(t).width > 920 && --size > 14); x.fillStyle = color || '#231417'; x.textAlign = 'center'; x.fillText(t, 500, y); };
+  put('Pay ' + rs(sum) + ' advance', 300, 62, true); put(when(b), 356, 34); put(b.setups, 402, 30, false, '#6d5a5e');
+  const m = Math.floor(740 / (n + 8)), o = (1000 - m * n) / 2;
+  x.fillStyle = '#000'; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (q.isDark(i, j)) x.fillRect(o + j * m, 450 + m * 2 + i * m, m, m);
+  put('Scan with Google Pay, PhonePe, Paytm or BHIM', 1210, 32, true); put('The amount is already filled in', 1252, 28, false, '#6d5a5e'); put('UPI ID: ' + UPI, 1300, 28, false, '#6d5a5e');
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
+
+const advanceOf = b => ADVANCE * (b.end - b.start) / 2;
+const qrText = b => 'Hi ' + b.name + ', your slot at ' + STUDIO.name + ' is reserved.\n' + when(b) + '\n' + b.setups + '\n\nPlease pay the advance of ' + rs(advanceOf(b)) + ' with this QR code and send the payment screenshot here. Your booking is confirmed once we have checked the payment.' + THANKS;
+const paidText = b => 'Hi ' + b.name + ', your booking at ' + STUDIO.name + ' is confirmed.\n' + when(b) + '\n' + b.setups + '\nAdvance received: ' + rs(b.advance) + '\n\nAddress: ' + STUDIO.address.join(' ') + THANKS;
+
+// opens the chat with a picture; the owner presses Send
+async function sendPicture(b, png, name, text) {
+  const sender = Number(!MOBILE && document.documentElement.dataset.sender);
+  if (sender >= 2) {
+    const body = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(png); });
+    chatAt = wall(); postMessage({ type: 'cs-invoice', phone: b.phone, text, id: text.slice(0, 8), name, pdf: body, mime: 'image/png' }, location.origin); return;
+  }
+  openChat(b.phone, text);
+}
+
+function drawRequest() {
+  const r = pop.x, h = (r.end - r.start) / 2, sum = advanceOf(r), d = data.days.find(v => v.date === r.date), acts = $('p-acts');
+  const clash = !d || d.booked.some(x => x > r.start - 2 && x < r.end);
+  const btn = (t, f, cls) => { const x = el('button', t); x.type = 'button'; x.onclick = f; if (cls) x.className = cls; acts.append(x); return x; };
+  $('p-head').textContent = 'New booking request'; $('p-name').textContent = r.name + ' · ' + nice(r.phone); $('p-what').textContent = when(r) + ' (' + h + (h > 1 ? ' hours' : ' hour') + ') · ' + r.setups;
+  $('p-due').textContent = clash ? 'This time is already booked' : 'The slot is free'; $('p-due').className = clash ? '' : 'ok'; $('p-qr').hidden = true; $('p-msg').textContent = ''; acts.replaceChildren();
+  const gone = text => async () => {
+    lock('Saving…');
+    if (!await act('dropRequest', r.id)) { const why = $('msg').textContent; drawRequest(); $('p-msg').textContent = why; return; }
+    if (text) openChat(r.phone, text); closePop();
+  };
+  const lock = t => { acts.querySelectorAll('button,input').forEach(x => { x.disabled = true; }); $('p-msg').textContent = t; };
+  if (clash) {
+    btn('Tell the customer', gone('Hi ' + r.name + ', sorry, ' + when(r) + ' has just been booked by someone else. Please choose another slot here:\nhttps://creatorsspacestudio.github.io/' + THANKS), 'wa');
+  } else {
+    const l = el('label', 'Price, ₹'), x = el('input', ''); x.inputMode = 'numeric'; x.id = 'p-price'; x.value = rate(r.setups, h); l.append(x); acts.append(l);
+    const png = qrCard(r, sum, 'Studio advance'); png.catch(() => {});
+    const book = async advance => {
+      const price = Number(x.value.replace(/[^\d.]/g, '')) || 0;
+      if (price < sum) { $('p-msg').textContent = 'Please check the price. It must be at least the advance of ' + rs(sum) + '.'; return; }
+      // without the extension the picture is copied for Ctrl + V; that must happen right after the click
+      if (!advance && !MOBILE && !(Number(document.documentElement.dataset.sender) >= 2)) try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]); } catch (e) {}
+      lock('Booking the slot…');
+      const before = new Set(books.map(v => v.id));
+      if (!await act('bookRequest', r.id, { date: r.date, start: r.start, end: r.end, name: r.name, phone: r.phone, setups: r.setups, price, discount: 0, advance, paid: false, note: '' })) {
+        const why = $('msg').textContent; drawRequest(); $('p-msg').textContent = why || 'Could not save. Please try again.'; return;
+      }
+      const b = books.find(v => !before.has(v.id)) || r, go = async () => { if (advance) openChat(b.phone, paidText(b)); else await sendPicture(b, await png, 'Advance-QR-' + b.id + '.png', qrText(b)); closePop(); };
+      if (view === 'reg') drawReg();
+      if (!MOBILE && document.documentElement.dataset.sender) return go();
+      acts.replaceChildren(); $('p-head').textContent = 'Slot booked'; $('p-due').textContent = b.id + ' is saved'; $('p-msg').textContent = advance || MOBILE ? 'Send the message to the customer.' : 'In the chat press Ctrl + V to add the QR code, then Send.';
+      btn('Open WhatsApp', go, 'wa'); btn('Close', () => closePop());
+    };
+    btn('Book + send advance QR (' + rs(sum) + ')', () => book(0), 'wa');
+    btn('Advance already received: book + confirm', () => book(sum), 'go');
+  }
+  btn('Remind me in ' + LATER + ' minutes', () => closePop(LATER));
+  btn('Delete request', gone());
 }
 
 const billed = () => { try { return JSON.parse(localStorage.getItem('billed')) || {}; } catch (e) { return {}; } };
@@ -3182,6 +3277,10 @@ if (ADMIN) {
   try { const kept = sessionStorage.getItem('pin'); if (kept) { $('pin').value = kept; $('login').requestSubmit(); } } catch (e) {}
   $('pop').oncancel = e => { e.preventDefault(); closePop(LATER); };
   setInterval(checkPop, 5000);
+  setInterval(async () => {
+    if (!books || busy || pop) return;
+    try { const r = await call('requests', pin); if (!busy && !pop) asks = r.requests; } catch (e) {}
+  }, 30000);
   // bookings added on another phone or PC are picked up too, also while this window is minimised
   setInterval(async () => {
     if (!books || busy || pop || view === 'edit') return;
@@ -3192,6 +3291,7 @@ if (ADMIN) {
   $('vpa').textContent = UPI;
   $('apps').hidden = !PHONE;
   $('copy').onclick = async () => { try { await navigator.clipboard.writeText(UPI); $('copy').textContent = 'UPI ID copied'; } catch (e) { $('copy').textContent = 'Press and hold the UPI ID to copy'; } };
+  $('wa').addEventListener('click', ask);
   $('topay').onclick = () => $('pay').scrollIntoView({ behavior: 'smooth' });
   $('next').onclick = () => $('pickup').scrollIntoView({ behavior: 'smooth' });
   load();
