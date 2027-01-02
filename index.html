@@ -2637,7 +2637,7 @@ function draw() {
     if (pay) drawPay();
     $('wa').hidden = !names || !s.phone;
     $('wa').href = 'https://wa.me/' + s.phone + '?text=' + encodeURIComponent(
-      'Hi, please book this slot at ' + s.name + ':\n' + $('title').textContent + '\n' + time + '\n' + (setups.length > 1 ? 'Setups: ' : 'Setup: ') + names + (pay ? '\nAdvance: ₹' + (ADVANCE * sel.size).toLocaleString('en-IN') : ''));
+      'Hi, please book this slot at ' + s.name + ':\n' + $('title').textContent + '\n' + time + '\n' + (setups.length > 1 ? 'Setups: ' : 'Setup: ') + names + (pay ? '\nAdvance to pay: ₹' + (ADVANCE * sel.size).toLocaleString('en-IN') + '\nI will send the payment screenshot here to confirm the slot.' : ''));
   }
   if ($('bar').hidden) $('pay').hidden = true;
   $('app').hidden = view !== 'slots';
