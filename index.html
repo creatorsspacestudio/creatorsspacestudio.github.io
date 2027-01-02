@@ -2658,10 +2658,10 @@ const thankText = b => 'Hi ' + b.name + ', thank you for recording at ' + STUDIO
     + 'If you have a minute, please leave us a Google review:\n' + REVIEW + '\n\nIf you have any photos from your recording, please add them to your review too.\n\nBook your next slot here:\nhttps://creatorsspacestudio.github.io/' + THANKS;
 
 // ---------- popups on the owner's computer ----------
-// 10 minutes before a session ends if money is pending, and when it ends. The desktop app brings this window to the front when the title starts with "!".
-const SOON = 10, LATER = 10, TITLE = document.title;
+// 10 minutes before a session ends if money is pending, when it ends, and 5 minutes later for the invoice. The desktop app brings this window to the front when the title starts with "!".
+const SOON = 10, LATER = 10, BILL = 5, TITLE = document.title;
 const wall = () => Date.now();
-let pop = null;
+let pop = null, chatAt = 0;
 const clockNow = () => { const d = new Date(wall() + 198e5); return { date: d.toISOString().slice(0, 10), min: d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60 }; };
 const seen = () => { try { return JSON.parse(localStorage.getItem('popups')) || {}; } catch (e) { return {}; } };
 
@@ -2676,11 +2676,19 @@ function checkPop() {
   if (pop || !books || busy) return;
   const t = clockNow(), was = seen(), today = books.filter(b => b.status === 'Booked' && b.date === t.date);
   const open = (kind, b) => { const k = t.date + ' ' + kind + ' ' + b.id + ' ' + b.end; return k in was && (was[k] === 0 || was[k] > wall()) ? null : { kind, key: k, id: b.id }; };
+  // the invoice waits a little if a chat was just opened, so that an unsent message there is not replaced
+  const bill = (b, end) => t.min >= end + BILL && wall() - chatAt > 18e4 && !((billed()[b.id] || 0) >= Date.parse(b.date + 'T00:00:00+05:30') + end * 6e4) ? open('bill', b) : null;
   for (const b of today) {
     const end = b.end * 30;
-    const p = t.min >= end && t.min < end + 180 ? open('done', b) : t.min >= end - SOON && t.min < end && due(b) ? open('soon', b) : null;
+    const p = t.min >= end && t.min < end + 180 ? open('done', b) || bill(b, end) : t.min >= end - SOON && t.min < end && due(b) ? open('soon', b) : null;
     if (p) { pop = p; drawPop(); $('pop').showModal(); document.title = '! ' + TITLE; if (p.kind === 'done') chime(); return; }
   }
+}
+
+const billed = () => { try { return JSON.parse(localStorage.getItem('billed')) || {}; } catch (e) { return {}; } };
+function markBilled(b) {
+  const keep = Object.fromEntries(Object.entries(billed()).filter(([, at]) => at > wall() - 7 * 864e5)); keep[b.id] = wall();
+  try { localStorage.setItem('billed', JSON.stringify(keep)); } catch (e) {}
 }
 
 // only after a session, so that no sound gets into a recording that is still running
@@ -2692,22 +2700,31 @@ function chime() {
 }
 
 function drawPop(qr) {
-  const b = books.find(x => x.id === pop.id), done = pop.kind === 'done', owed = due(b);
+  const b = books.find(x => x.id === pop.id), done = pop.kind === 'done', inv = pop.kind === 'bill', owed = due(b);
   const btn = (t, f, cls) => { const x = el('button', t); x.type = 'button'; x.onclick = f; if (cls) x.className = cls; $('p-acts').append(x); };
-  $('p-head').textContent = done ? 'Recording finished' : SOON + ' minutes left';
+  $('p-head').textContent = done ? 'Recording finished' : inv ? 'Send the invoice' : SOON + ' minutes left';
   $('p-name').textContent = b.name; $('p-what').textContent = span(b.start, b.end) + ' · ' + b.setups;
   $('p-due').textContent = owed ? 'Payment pending: ' + rs(owed) : 'Fully paid'; $('p-due').className = owed ? '' : 'ok';
   $('p-qr').hidden = !qr || !owed; $('p-msg').textContent = qr && owed ? 'Scan with any UPI app. The amount is already filled in.' : ''; $('p-acts').replaceChildren();
   if (qr && owed) { const q = qrcode(0, 'M'); q.addData('upi://pay?pa=' + UPI + '&pn=Creators%20Space&am=' + owed + '.00&cu=INR&tn=Invoice%20' + b.id); q.make(); $('p-qr').src = q.createDataURL(8, 16); }
   if (done) btn('Send thank you + review link', () => { openChat(b.phone, thankText(b)); markSent('thank', b); closePop(); if (view === 'reg') drawReg(); }, 'wa');
-  if (owed && !qr) btn('Show payment QR', () => drawPop(true), done ? '' : 'go');
+  if (inv) {
+    // made before the click, so the chat opens at once
+    const ready = makeBill(b); ready.catch(() => {});
+    if (!qr) $('p-msg').textContent = document.documentElement.dataset.sender ? 'WhatsApp opens with the invoice and the message ready. Press Send there.' : 'WhatsApp opens with the message ready. Press Ctrl + V there to add the invoice, then Send.';
+    btn('Send invoice ' + b.id, async () => {
+      try { bill = await ready; } catch (e) { $('p-msg').textContent = 'Could not make the invoice. Please open it from Bookings.'; return; }
+      if (await sendBill() !== false && pop) closePop();
+    }, 'wa');
+  }
+  if (owed && !qr) btn('Show payment QR', () => drawPop(true), done || inv ? '' : 'go');
   if (owed) btn('Payment received', async () => {
     $('p-acts').querySelectorAll('button').forEach(x => { x.disabled = true; }); $('p-msg').textContent = 'Saving…';
     const ok = await act('saveBooking', { ...b, paid: true }), why = $('msg').textContent;
-    if (ok && !done) closePop(); else { drawPop(qr); if (!ok) $('p-msg').textContent = why || 'Could not save. Please try again.'; }
+    if (ok && pop.kind === 'soon') closePop(); else { drawPop(qr); if (!ok) $('p-msg').textContent = why || 'Could not save. Please try again.'; }
   });
-  if (done) btn('Remind me in ' + LATER + ' minutes', () => closePop(LATER));
-  btn(done ? 'Do not send' : 'Close', () => closePop());
+  if (done || inv) btn('Remind me in ' + LATER + ' minutes', () => closePop(LATER));
+  btn(done || inv ? 'Do not send' : 'Close', () => closePop());
 }
 
 function drawAsks() {
@@ -2797,16 +2814,20 @@ function openForm(b) {
   sumUp(); show('edit'); scrollTo(0, 0);
 }
 
+async function makeBill(b) {
+  const canvas = await drawInvoice(b), file = await makePdf(canvas, b);
+  return { b, file, png: await new Promise(r => canvas.toBlob(r, 'image/png')), view: canvas.toDataURL('image/png'),
+    share: !!navigator.canShare && navigator.canShare({ files: [file] }) && MOBILE };
+}
+
 async function openInvoice(b) {
   say('Making the invoice…');
-  const canvas = await drawInvoice(b), file = await makePdf(canvas, b);
-  bill = { b, file, png: await new Promise(r => canvas.toBlob(r, 'image/png')) };
-  $('sheet').src = canvas.toDataURL('image/png');
-  const can = !!navigator.canShare && navigator.canShare({ files: [file] }) && MOBILE;
+  bill = await makeBill(b);
+  $('sheet').src = bill.view; const can = bill.share;
   $('i-help').textContent = can ? 'Tap Send on WhatsApp, choose WhatsApp, then ' + b.name + ' (' + nice(b.phone) + ').'
     : document.documentElement.dataset.sender ? 'Send on WhatsApp opens the chat with ' + b.name + ' and attaches the PDF. Check it there and press Send.'
     : 'Send on WhatsApp opens the chat with ' + b.name + ' and copies the invoice. In the chat press Ctrl + V, then send. The PDF is downloaded too, if you prefer to attach that.';
-  bill.share = can; say(); show('inv'); scrollTo(0, 0);
+  say(); show('inv'); scrollTo(0, 0);
 }
 
 function savePdf() {
@@ -2816,16 +2837,19 @@ function savePdf() {
 
 // the owner wants WhatsApp Web on a computer
 function openChat(phone, text) {
+  chatAt = wall();
   window.open((MOBILE ? 'https://wa.me/' + phone + '?text=' : 'https://web.whatsapp.com/send?phone=' + phone + '&text=') + encodeURIComponent(text), '_blank', 'noopener');
 }
 
+// false: the person closed the phone's share sheet
 async function sendBill() {
   const b = bill.b, text = 'Hi ' + b.name + ', here is your invoice ' + b.id + ' from ' + STUDIO.name + '.\n' + longDate(b.date) + ', ' + span(b.start, b.end) + '\n' + b.setups
     + '\nTotal: ' + rs(total(b)) + (b.advance ? '\nAdvance received: ' + rs(b.advance) : '') + (due(b) ? '\nBalance due: ' + rs(due(b)) : '\nFully paid.') + THANKS;
   if (bill.share) {
-    try { await navigator.share({ files: [bill.file], text }); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [bill.file], text }); markBilled(b); return true; }
+    catch (e) { if (e.name === 'AbortError') return false; }
   }
+  markBilled(b); chatAt = wall();
   // a web page cannot attach a file in WhatsApp Web, so the invoice picture is copied for pasting; the copy must happen before this page loses focus
   let copied = false;
   if (!MOBILE) try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': bill.png })]); copied = true; } catch (e) {}
