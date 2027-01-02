@@ -2610,6 +2610,7 @@ const RATES = [2500, 2500, 2500, 2000, 2000, 2000, 2000, 2000, 1000];
 const STUDIO = { name: 'Creators Space', email: 'mail.creatorsspace@gmail.com',
   address: ['TF-19, Third Floor, VR One Commercial Business Center,', 'National Highway 8, Opposite L&T Knowledge City,', 'Vadodara 390019'] };
 const REVIEW = 'https://search.google.com/local/writereview?placeid=ChIJE-dKoivPXzkRJY-aCaxAeZo';
+const THANKS = '\n\nThanks for choosing ' + STUDIO.name + '!';
 const FILTERS = ['Upcoming', 'Payment pending', 'All'];
 let filter = 'Upcoming', form = null, typedPrice = false, bill = null;
 const rs = n => '₹' + n.toLocaleString('en-IN');
@@ -2654,7 +2655,7 @@ function askList(box, title, l, label, message) {
 }
 
 const thankText = b => 'Hi ' + b.name + ', thank you for recording at ' + STUDIO.name + '!\n\n'
-    + 'If you have a minute, please leave us a Google review:\n' + REVIEW + '\n\nBook your next slot here:\nhttps://creatorsspacestudio.github.io/';
+    + 'If you have a minute, please leave us a Google review:\n' + REVIEW + '\n\nBook your next slot here:\nhttps://creatorsspacestudio.github.io/' + THANKS;
 
 // ---------- popups on the owner's computer ----------
 // 10 minutes before a session ends if money is pending, and when it ends. The desktop app brings this window to the front when the title starts with "!".
@@ -2713,7 +2714,7 @@ function drawAsks() {
   const today = data.days[0].date, next = data.days[1].date, old = new Date(Date.parse(today) - 3 * 864e5).toISOString().slice(0, 10);
   const live = books.filter(b => b.status === 'Booked').sort((a, b) => (a.date + String(a.start).padStart(2, '0')).localeCompare(b.date + String(b.start).padStart(2, '0')));
   askList('remind', 'Remind tomorrow\'s customers', live.filter(b => b.date === next), 'Send reminder', b => 'Hi ' + b.name + ', a reminder of your studio booking at ' + STUDIO.name + ' tomorrow.\n'
-    + longDate(b.date) + ', ' + span(b.start, b.end) + '\n' + b.setups + (due(b) ? '\nBalance due: ' + rs(due(b)) : '') + '\n\nAddress: ' + STUDIO.address.join(' ') + '\nSee you tomorrow!');
+    + longDate(b.date) + ', ' + span(b.start, b.end) + '\n' + b.setups + (due(b) ? '\nBalance due: ' + rs(due(b)) : '') + '\n\nAddress: ' + STUDIO.address.join(' ') + '\nSee you tomorrow!' + THANKS);
   // recordings that ended today or in the last three days, newest first
   askList('thank', 'Thank customers after recording', live.filter(b => b.date >= old && (b.date < today || (b.date === today && b.end * 30 <= data.now))).reverse(), 'Send thank you', thankText);
 }
@@ -2820,7 +2821,7 @@ function openChat(phone, text) {
 
 async function sendBill() {
   const b = bill.b, text = 'Hi ' + b.name + ', here is your invoice ' + b.id + ' from ' + STUDIO.name + '.\n' + longDate(b.date) + ', ' + span(b.start, b.end) + '\n' + b.setups
-    + '\nTotal: ' + rs(total(b)) + (b.advance ? '\nAdvance received: ' + rs(b.advance) : '') + (due(b) ? '\nBalance due: ' + rs(due(b)) : '\nFully paid. Thank you!');
+    + '\nTotal: ' + rs(total(b)) + (b.advance ? '\nAdvance received: ' + rs(b.advance) : '') + (due(b) ? '\nBalance due: ' + rs(due(b)) : '\nFully paid.') + THANKS;
   if (bill.share) {
     try { await navigator.share({ files: [bill.file], text }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
