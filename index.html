@@ -3053,7 +3053,7 @@ async function makePdf(canvas, b) {
 }
 
 // ---------- copies on the owner's computer (Chrome or Edge on a computer) ----------
-// The chosen folder is remembered in this browser. Every booking gets an invoice PDF there, and bookings.csv holds the whole register.
+// The chosen folder is remembered in this browser. Every booking gets an invoice PDF there in a folder for its year and month, and bookings.csv holds the whole register.
 let dir = null, syncing = false, again = false;
 const store = (mode, work) => new Promise((ok, no) => {
   const open = indexedDB.open('studio-folder', 1);
@@ -3068,11 +3068,20 @@ const allowed = async ask => {
   const o = { mode: 'readwrite' };
   return !!dir && (await dir.queryPermission(o) === 'granted' || (ask && await dir.requestPermission(o) === 'granted'));
 };
-async function writeFile(name, body) {
-  const f = await (await dir.getFileHandle(name, { create: true })).createWritable();
+// a path such as 'Creators Space 2027/01 January/CS-001 Name.pdf' inside the chosen folder
+async function place(path, create) {
+  const parts = path.split('/'), file = parts.pop(); let d = dir;
+  for (const p of parts) d = await d.getDirectoryHandle(p, { create });
+  return [d, file];
+}
+async function writeFile(path, body) {
+  const [d, file] = await place(path, true), f = await (await d.getFileHandle(file, { create: true })).createWritable();
   await f.write(body); await f.close();
 }
-const has = name => dir.getFileHandle(name).then(() => true, () => false);
+const has = path => place(path, false).then(([d, file]) => d.getFileHandle(file)).then(() => true, () => false);
+const drop = path => place(path, false).then(([d, file]) => d.removeEntry(file)).catch(() => {});
+// by the date of the recording
+const monthFolder = d => STUDIO.name + ' ' + d.slice(0, 4) + '/' + d.slice(5, 7) + ' ' + fmt(d, { month: 'long' }) + '/';
 
 async function syncFolder(ask) {
   if (!dir || !books) return;
@@ -3083,12 +3092,12 @@ async function syncFolder(ask) {
     const done = await store('readonly', s => s.get('done')) || {}, list = books.filter(b => b.status === 'Booked');
     let n = 0;
     for (const b of list) {
-      const name = b.id + ' ' + (b.name.replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim() || 'Customer') + '.pdf';
+      const name = monthFolder(b.date) + b.id + ' ' + (b.name.replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim() || 'Customer') + '.pdf';
       const { note, ...shown } = b, mark = JSON.stringify([shown, data.settings.phone, 'upi-qr']), was = done[b.id];
-      if (was && was.mark === mark && await has(was.name)) continue;
+      if (was && was.mark === mark && was.name === name && await has(name)) continue;
       $('saved').textContent = 'Saving invoice ' + b.id + '…';
       await writeFile(name, await makePdf(await drawInvoice(b), b));
-      if (was && was.name !== name) await dir.removeEntry(was.name).catch(() => {});
+      if (was && was.name !== name) await drop(was.name);
       done[b.id] = { mark, name }; n++;
       await store('readwrite', s => s.put(done, 'done'));
     }
@@ -3097,7 +3106,7 @@ async function syncFolder(ask) {
       ...books.map(b => [b.id, b.created, b.date, clock(b.start) + ' ' + half(b.start), clock(b.end) + ' ' + half(b.end), b.name, nice(b.phone), b.setups, b.price, b.discount, total(b), b.advance, due(b), b.paid ? 'Yes' : 'No', b.status, b.note])];
     await writeFile('bookings.csv', '\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n'));
     $('folder').textContent = 'Change invoice folder';
-    $('saved').textContent = list.length + (list.length === 1 ? ' invoice' : ' invoices') + ' saved in "' + dir.name + '" on this computer.';
+    $('saved').textContent = list.length + (list.length === 1 ? ' invoice' : ' invoices') + ' saved in "' + dir.name + '" on this computer, in a folder for each year and month.';
   } catch (e) {
     $('saved').textContent = e.name === 'NoModificationAllowedError' || e.name === 'InvalidStateError' ? 'Could not save: close bookings.csv if it is open in Excel. It will be saved with the next change.' : 'Could not save to the folder: ' + e.message;
   } finally {
