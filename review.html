@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Creators Space on Google</title>
+<meta name="description" content="Tap to rate your recording, add photos and write a review.">
+<meta property="og:title" content="Review Creators Space on Google">
+<meta property="og:description" content="Tap to rate your recording, add photos and write a review.">
+<meta name="robots" content="noindex">
+<style>
+body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px;box-sizing:border-box;text-align:center;font:18px/1.5 system-ui,"Segoe UI",Roboto,sans-serif;background:#fff;color:#231417}
+h1{font-size:26px;line-height:1.25;margin:0}p{margin:0}
+a{background:#b3121d;color:#fff;text-decoration:none;font-weight:700;padding:14px 28px;border-radius:8px}
+a:focus-visible{outline:3px solid #231417;outline-offset:3px}
+</style>
+</head>
+<body>
+<h1>Review Creators Space</h1>
+<p>Give your stars, add photos and write a few words.</p>
+<a id="go" href="https://search.google.com/local/writereview?placeid=ChIJE-dKoivPXzkRJY-aCaxAeZo">Open Google review</a>
+<script>
+// Android phones with another browser are sent to the Chrome app; without Chrome the review opens in the same browser.
+// An iPhone gives no way to check for Chrome, so there it opens in the browser the person already uses.
+const go = document.getElementById('go'), review = go.href, ua = navigator.userAgent;
+const chrome = /Chrome\/\d/.test(ua) && !/; wv\)|Version\/\d|SamsungBrowser|EdgA|OPR|OPT|Firefox|UCBrowser|MiuiBrowser|HeyTapBrowser|VivoBrowser|DuckDuckGo|YaBrowser/.test(ua);
+if (/Android/.test(ua) && !chrome) go.href = 'intent://' + review.slice(8) + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(review) + ';end';
+if (!new URLSearchParams(location.search).has('stay')) location.replace(go.href);
+</script>
+</body>
+</html>
