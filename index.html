@@ -2839,6 +2839,8 @@ function savePdf() {
 // the owner wants WhatsApp Web on a computer
 function openChat(phone, text) {
   chatAt = wall();
+  // the Chrome extension reuses the WhatsApp tab that is already open; a web page alone can only open a new one. The id must be a part of the text
+  if (!MOBILE && document.documentElement.dataset.sender && /^\d{11,15}$/.test(phone)) return postMessage({ type: 'cs-invoice', phone, text, id: text.slice(0, 8) }, location.origin);
   window.open((MOBILE ? 'https://wa.me/' + phone + '?text=' : 'https://web.whatsapp.com/send?phone=' + phone + '&text=') + encodeURIComponent(text), '_blank', 'noopener');
 }
 
