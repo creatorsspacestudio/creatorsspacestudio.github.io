@@ -55,6 +55,7 @@ summary{padding:12px 0;font-weight:600;cursor:pointer}
 #filter{display:flex;gap:8px;margin:12px 0;overflow-x:auto}#filter button{flex:none}
 .card{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}.card h3{margin:0;font-size:18px;overflow-wrap:anywhere}.card p{margin:2px 0}
 .card a{color:#0b5cab;font-weight:600}.card .no{float:right;color:var(--mute);font-size:14px}.card.off{opacity:.65}
+.asks{border:1px solid var(--line);border-radius:12px;padding:14px;margin:16px 0 4px}.asks h3{margin:0 0 4px;font-size:18px}.asks>div{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0 0}.asks p{margin:0;overflow-wrap:anywhere;min-width:0}.asks small{display:block;color:var(--mute)}.asks button{flex:none}
 .tags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.tags span{padding:3px 10px;border-radius:99px;font-size:14px;font-weight:600;background:#fbe4e8;color:#8f1228}.tags .ok{background:#dcf3e7;color:#07593a}
 .acts{display:flex;gap:8px;flex-wrap:wrap}.acts button{font-weight:600}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.tick{display:flex;align-items:center;gap:10px;min-height:44px}.tick input{width:22px;height:22px;min-height:0;flex:none}
@@ -70,6 +71,7 @@ summary{padding:12px 0;font-weight:600;cursor:pointer}
     <div class="row" style="margin:0"><button id="add" class="go">Add booking</button><button id="folder" hidden></button></div>
     <p id="saved" role="status" style="margin:8px 0 0"></p>
     <label style="margin-top:12px">Search name, number or invoice no<input id="find" type="search"></label>
+    <div id="remind" class="asks" hidden></div><div id="thank" class="asks" hidden></div>
     <div id="filter"></div><div id="list"></div>
   </section>
   <section id="edit" hidden><h2 id="f-title"></h2>
@@ -2603,6 +2605,7 @@ async function load() {
 const RATES = [2500, 2500, 2500, 2000, 2000, 2000, 2000, 2000, 1000];
 const STUDIO = { name: 'Creators Space', email: 'mail.creatorsspace@gmail.com',
   address: ['TF-19, Third Floor, VR One Commercial Business Center,', 'National Highway 8, Opposite L&T Knowledge City,', 'Vadodara 390019'] };
+const REVIEW = 'https://search.google.com/local/writereview?placeid=ChIJE-dKoivPXzkRJY-aCaxAeZo';
 const FILTERS = ['Upcoming', 'Payment pending', 'All'];
 let filter = 'Upcoming', form = null, typedPrice = false, bill = null;
 const rs = n => '₹' + n.toLocaleString('en-IN');
@@ -2622,8 +2625,37 @@ function show(v) {
   if (v === 'reg') drawReg();
 }
 
+// a list of bookings, each with a button that opens the WhatsApp chat with the message typed in; the button remembers that it was used
+function askList(box, title, l, label, message) {
+  let sent = {}; try { sent = JSON.parse(localStorage.getItem(box)) || {}; } catch (e) {}
+  $(box).hidden = !l.length;
+  $(box).replaceChildren(el('h3', title), ...l.map(b => {
+    const row = el('div', ''), who = el('p', b.name), key = b.date + ' ' + b.start, was = sent[b.id] === key, go = el('button', was ? 'Send again' : label);
+    who.append(el('small', fmt(b.date, { day: 'numeric', month: 'short' }) + ', ' + span(b.start, b.end) + ' · ' + b.setups + (was ? ' · Chat opened' : '')));
+    if (!was) go.className = 'wa';
+    go.onclick = () => {
+      openChat(b.phone, message(b));
+      const keep = Object.fromEntries(l.filter(x => sent[x.id]).map(x => [x.id, sent[x.id]])); keep[b.id] = key;
+      try { localStorage.setItem(box, JSON.stringify(keep)); } catch (e) {}
+      drawAsks();
+    };
+    row.append(who, go); return row;
+  }));
+}
+
+function drawAsks() {
+  const today = data.days[0].date, next = data.days[1].date, old = new Date(Date.parse(today) - 3 * 864e5).toISOString().slice(0, 10);
+  const live = books.filter(b => b.status === 'Booked').sort((a, b) => (a.date + String(a.start).padStart(2, '0')).localeCompare(b.date + String(b.start).padStart(2, '0')));
+  askList('remind', 'Remind tomorrow\'s customers', live.filter(b => b.date === next), 'Send reminder', b => 'Hi ' + b.name + ', a reminder of your studio booking at ' + STUDIO.name + ' tomorrow.\n'
+    + longDate(b.date) + ', ' + span(b.start, b.end) + '\n' + b.setups + (due(b) ? '\nBalance due: ' + rs(due(b)) : '') + '\n\nAddress: ' + STUDIO.address.join(' ') + '\nSee you tomorrow!');
+  // recordings that ended today or in the last three days, newest first
+  askList('thank', 'Thank customers after recording', live.filter(b => b.date >= old && (b.date < today || (b.date === today && b.end * 30 <= data.now))).reverse(), 'Send thank you', b => 'Hi ' + b.name + ', thank you for recording at ' + STUDIO.name + '!\n\n'
+    + 'If you have a minute, please leave us a Google review:\n' + REVIEW + '\n\nBook your next slot here:\nhttps://creatorsspacestudio.github.io/');
+}
+
 function drawReg() {
   if (!books) return;
+  drawAsks();
   const today = data.days[0].date, live = books.filter(b => b.status === 'Booked'), q = $('find').value.trim().toLowerCase(), digits = q.replace(/\D/g, '');
   $('n-today').textContent = live.filter(b => b.date === today).length;
   $('n-due').textContent = rs(live.reduce((s, b) => s + due(b), 0));
@@ -2716,6 +2748,11 @@ function savePdf() {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 
+// the owner wants WhatsApp Web on a computer
+function openChat(phone, text) {
+  window.open((MOBILE ? 'https://wa.me/' + phone + '?text=' : 'https://web.whatsapp.com/send?phone=' + phone + '&text=') + encodeURIComponent(text), '_blank', 'noopener');
+}
+
 async function sendBill() {
   const b = bill.b, text = 'Hi ' + b.name + ', here is your invoice ' + b.id + ' from ' + STUDIO.name + '.\n' + longDate(b.date) + ', ' + span(b.start, b.end) + '\n' + b.setups
     + '\nTotal: ' + rs(total(b)) + (b.advance ? '\nAdvance received: ' + rs(b.advance) : '') + (due(b) ? '\nBalance due: ' + rs(due(b)) : '\nFully paid. Thank you!');
@@ -2732,7 +2769,7 @@ async function sendBill() {
     postMessage({ type: 'cs-invoice', phone: b.phone, text, id: b.id, name: bill.file.name, pdf }, location.origin);
     return say('Opening WhatsApp Web with the invoice…');
   }
-  window.open((MOBILE ? 'https://wa.me/' + b.phone + '?text=' : 'https://web.whatsapp.com/send?phone=' + b.phone + '&text=') + encodeURIComponent(text), '_blank', 'noopener');
+  openChat(b.phone, text);
   savePdf();
   say(copied ? 'Invoice copied. In the WhatsApp chat press Ctrl + V, then send.' : 'The invoice PDF is downloaded. Attach it in the WhatsApp chat and send.');
 }
@@ -2778,6 +2815,15 @@ async function drawInvoice(b) {
   if (b.paid && total(b) > b.advance) line('Balance received', '- ' + rs(total(b) - b.advance));
   box(680, y - 28, R - 680, 76, due(b) ? '#fbe4e8' : '#dcf3e7'); y += 22;
   line(due(b) ? 'Balance due' : 'PAID', rs(due(b)), { size: 32, bold: true, color: due(b) ? '#8f1228' : green });
+
+  if (due(b) && window.qrcode) {
+    const q = qrcode(0, 'M'); q.addData('upi://pay?pa=' + UPI + '&pn=Creators%20Space&am=' + due(b) + '.00&cu=INR&tn=Invoice%20' + b.id); q.make();
+    const n = q.getModuleCount(), m = Math.floor(280 / n), at = 1030;
+    put('Scan to pay ' + rs(due(b)), L, 1000, { size: 28, bold: true });
+    for (let r = 0; r < n; r++) for (let i = 0; i < n; i++) if (q.isDark(r, i)) box(L + i * m, at + r * m, m, m, '#000');
+    put('Any UPI app. The amount is already filled in.', L, at + n * m + 40, { size: 22, color: mute });
+    put('UPI ID: ' + UPI, L, at + n * m + 72, { size: 20, color: mute, max: 580 });
+  }
 
   box(L, H - 150, R - L, 2, '#e6d9db');
   put('Thank you for choosing ' + STUDIO.name + '.', L, H - 95, { size: 26, bold: true });
@@ -2835,7 +2881,7 @@ async function syncFolder(ask) {
     let n = 0;
     for (const b of list) {
       const name = b.id + ' ' + (b.name.replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim() || 'Customer') + '.pdf';
-      const { note, ...shown } = b, mark = JSON.stringify([shown, data.settings.phone]), was = done[b.id];
+      const { note, ...shown } = b, mark = JSON.stringify([shown, data.settings.phone, 'upi-qr']), was = done[b.id];
       if (was && was.mark === mark && await has(was.name)) continue;
       $('saved').textContent = 'Saving invoice ' + b.id + '…';
       await writeFile(name, await makePdf(await drawInvoice(b), b));
